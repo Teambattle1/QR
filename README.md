@@ -1,20 +1,16 @@
-# QR
+# QR by TeamBattle
 
-En selvindeholdt QR code generator med arkiv og live scanner — bygget som en enkelt HTML-fil.
+qr.eventday.dk: lav, gem, print og scan QR-koder, og skriv dem på NFC-tags. Koder på gear og lager laves i GEAR.
 
-## Funktioner
+Siden er ren HTML, CSS og JavaScript uden build. Åbn den fra en webserver (fx `python3 -m http.server`); kamera og NFC kræver HTTPS eller `localhost`.
 
-- **Generator** — Skab QR-koder fra tekst eller URL. Justér størrelse, fejlkorrigeringsniveau og farver.
-- **Arkiv** — Gem koder lokalt i browseren (`localStorage`). Load, download, kopier eller slet tidligere koder. Eksportér/importér hele arkivet som JSON.
-- **Scanner** — Live kamera-scan via `html5-qrcode`. Vælger bagkamera automatisk, viser URLs som klikbare links, og kan gemme scannede koder direkte i arkivet.
-
-## Brug
-
-Åbn `index.html` i en browser — ingen build eller dependencies. Scanneren kræver HTTPS eller `localhost` for kamera-adgang.
-
-## Teknologi
-
-- [qrcodejs](https://github.com/davidshimjs/qrcodejs) — QR-generering (CDN)
-- [html5-qrcode](https://github.com/mebjas/html5-qrcode) — Kamera-scanner (CDN)
-
-Del af [GAMES by TEAMBATTLE](https://github.com/Teambattle1/GAMES).
+| Fil | Indhold |
+|-----|---------|
+| `index.html` | siderne Koder, Ny kode og Scan + ikoner |
+| `qr.css` | udseende og print |
+| `qr.js` | data, ark, formular, scanning og gæstevisning |
+| `scan.js` | kamera og aflæsning (telefonens egen læser, ellers jsQR og ZXing) |
+| `print.js` | tegning af koder, kort i kreditkortstørrelse og A4-ark |
+| `nfc.js` | kopi af GEAR's NFC-del |
+| `vendor/` | jsQR og qrcode, lavet med esbuild |
+| `sso.js`, `staff-sms.js`, `checklist/` | login og Checklist mode (fælles kopier) |
