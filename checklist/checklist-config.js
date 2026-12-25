@@ -13,7 +13,7 @@
  * rydder den, og laget slukker selv, når den er væk eller udløbet. `token` er
  * sessionToken fra ef-verify-code — sso.js sender det som x-eventday-sso (RLS-lockdown).
  *
- * Login gater KUN Checklist mode — appens åbne «Admin»-fane er uændret.
+ * Login gater KUN Checklist mode. Knappen sidder nederst på siden (#admin-slot).
  * Ny fane i appen = én række i SCREENS (nøglen er '/' + fanens data-tab).
  */
 (function () {
@@ -48,10 +48,9 @@
     return '/' + ((tab && tab.getAttribute('data-tab')) || 'generator');
   }
   var SCREENS = [
-    { path: '/generator', label: 'Generator', file: 'index.html' },
-    { path: '/saved', label: 'Archive (arkiv)', file: 'index.html' },
-    { path: '/scanner', label: 'Scanner', file: 'index.html' },
-    { path: '/admin', label: 'Admin-fanen (backup + forklaring)', file: 'index.html' },
+    { path: '/saved', label: 'Koder (arkiv)', file: 'qr.js' },
+    { path: '/generator', label: 'Ny kode', file: 'qr.js' },
+    { path: '/scanner', label: 'Scan', file: 'scan.js' },
   ];
 
   function appVersion() {
@@ -94,18 +93,15 @@
   }
 
   // ── UI ─────────────────────────────────────────────────────────────
-  var LOCK_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" style="width:12px;height:12px;flex:none" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
-  var CHECK_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" style="width:12px;height:12px;flex:none" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>';
+  var LOCK_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" style="width:16px;height:16px;flex:none" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+  var CHECK_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" style="width:16px;height:16px;flex:none" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>';
 
   var CSS = [
-    '.qr-admin-bar{position:fixed;top:52px;right:25px;z-index:50;display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap;max-width:calc(100vw - 50px)}',
-    '.qr-admin-btn{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-size:10px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:rgba(255,255,255,0.55);border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.04);border-radius:10px;font-family:\'Segoe UI\',monospace;cursor:pointer;transition:all .25s ease}',
-    '.qr-admin-btn:hover{color:#ff6600;border-color:rgba(255,102,0,0.5);background:rgba(255,102,0,0.1)}',
-    '.qr-admin-btn.on{color:#ff6600;border-color:rgba(255,102,0,0.5);background:rgba(255,102,0,0.08)}',
-    '@media (max-width:600px){.qr-admin-bar{top:auto;bottom:calc(14px + env(safe-area-inset-bottom,0px));right:14px}}',
-    '.qr-admin-box input.qr-admin-code{width:100%;padding:12px;background:rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.2);border-radius:6px;color:#fff;font-size:22px;letter-spacing:10px;text-align:center;font-family:inherit;margin-bottom:10px}',
-    '.qr-admin-box input.qr-admin-code:focus{outline:none;border-color:#ff6600;box-shadow:0 0 10px rgba(255,102,0,0.2)}',
-    '.qr-admin-err{min-height:18px;font-size:12px;color:#ff5577;margin-bottom:10px}',
+    '.qr-admin-bar{display:inline-flex;flex-wrap:wrap;gap:0 24px;align-items:center}',
+    '.qr-admin-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}',
+    '.qr-admin-btn:hover{text-decoration:underline}',
+    '.qr-admin-box input.qr-admin-code{width:100%;min-height:52px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--text);font-size:24px;letter-spacing:10px;text-align:center}',
+    '.qr-admin-err{min-height:20px;font-size:15px;color:var(--red)}',
   ].join('\n');
 
   var bar, dialog, input, errEl, okBtn;
@@ -223,7 +219,7 @@
     var style = el('style', {}, CSS);
     document.head.appendChild(style);
     bar = el('div', { class: 'qr-admin-bar', 'data-testid': 'qr-admin-bar' });
-    document.body.appendChild(bar);
+    (document.getElementById('admin-slot') || document.body).appendChild(bar);
     renderBar();
     // Udløb og log ud i en anden fane: knapperne følger med (laget tjekker selv hvert 3. sek.).
     window.addEventListener('storage', function (e) { if (!e.key || e.key === SESSION_KEY) renderBar(); });

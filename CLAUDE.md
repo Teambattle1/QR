@@ -61,11 +61,21 @@ svar, og en kort ikke-teknisk opsummering til sidst. Alt andet er støj.
 - When the user adds new requests mid-session, add them to the list
   immediately; never leave the list stale.
 
+## Sådan er appen bygget (redesign 25/12-2026, Impeccable)
+
+- Ren HTML/CSS/JS uden build: `index.html` (sider + ikoner), `qr.css`, `qr.js` (data, ark, formular, scan, gæst), `scan.js` (kamera + aflæsning), `print.js` (tegning, kort, A4), `nfc.js` (KOPI af GEAR's `src/lib/nfc.ts`, ret dér). Biblioteker ligger i `vendor/` (esbuild); kun ZXing hentes udefra, og kun ved scanning.
+- **Tre sider**: Koder / Ny kode / Scan (`?vis=koder|ny|scan`). Fanernes `data-tab` (saved/generator/scanner) er nøgler i Checklist mode og må ikke omdøbes. «Ny kode» er åben for alle; resten kræver login (`EventdaySso.requireLogin`).
+- **Databasen er facit** (`qr_codes`, `qr_sections`, `qr_scans` via REST, `rest()`): der gemmes dér først, og fejl vises altid. Uden adgang svarer databasen med nul rækker uden fejl, derfor tjekker `change()` svaret. `scan_count` sendes aldrig med ved «Ret» (ellers skrues tælleren tilbage). localStorage `qr_koder_v2` er kun en kopi til hurtig visning.
+- **Kode med tæller** (`type='activity'`) = `https://qr.eventday.dk/?a=<id>`. Linket slås op i databasen ved hver scanning, så det kan rettes, uden at koden printes igen, også for gamle koder med `&to=` i adressen (`to` bruges kun, når koden ikke findes, og kun til egne domæner). Ændr ALDRIG id eller adressen: koderne hænger ude.
+- **Gæster** (`?a=…`) ser kun det, koden fører til (`visit()`), aldrig værktøjet.
+- **Gear** har egne koder i GEAR. Scannes en her, vises navnet med «Åbn i GEAR»; bunden af siden har genvejene Scan / Mærk / Print labels.
+- Design: `DESIGN.md` (EventDays «Løbsskilte», nat) og `PRODUCT.md`. Impeccable ligger i `.claude/skills/impeccable`.
+
 ## Admin-login (kode tjekkes på serveren)
 
-- Den lille «Admin»-knap (lås-ikon) sidder øverst til højre under versionsmærket på computer og nederst til højre på telefon. Den åbner en kode-dialog; koden sendes til den fælles edge function `ef-verify-code` på Supabase MAIN — **ingen kode står i klienten**. Admin = svaret `type: 'admin'` (master-koden) eller `type: 'user_sites'` med rolle `admin`/`ef_admin`.
+- Knappen «Admin» (lås) sidder nederst på siden (`#admin-slot`). Den åbner en kode-dialog; koden sendes til den fælles edge function `ef-verify-code` på Supabase MAIN — **ingen kode står i klienten**. Admin = svaret `type: 'admin'` (master-koden) eller `type: 'user_sites'` med rolle `admin`/`ef_admin`.
 - 5 forkerte forsøg → 60 sek. pause. Sessionen ligger i `localStorage` `qr_admin_session` = `{ name, expiresAt }` i 12 timer; «Admin · Log ud» rydder den.
-- Al koden ligger i `checklist/checklist-config.js`. Loginet gater KUN Checklist mode — den eksisterende «Admin»-fane (backup/forklaring) er stadig åben for alle.
+- Al koden ligger i `checklist/checklist-config.js`. Loginet gater KUN Checklist mode.
 
 ## Checklist mode
 
@@ -76,6 +86,6 @@ svar, og en kort ikke-teknisk opsummering til sidst. Alt andet er støj.
 
 ## RLS-lockdown på MAIN (2026-11-17, branch `security-rls`)
 
-- Appen (Generator/Archive/Scanner/Admin) er et staff-værktøj: `sso.js` sender platform-SSO-tokenet som `x-eventday-sso` på alle REST-kald og viser en login-skærm (4-cifret kode via `ef-verify-code` eller cookien `eventday_sso` fra app.eventday.dk). Admin-loginet i `checklist-config.js` gemmer også tokenet.
+- Appen er et staff-værktøj: `sso.js` sender platform-SSO-tokenet som `x-eventday-sso` på alle REST-kald og viser en login-skærm (4-cifret kode via `ef-verify-code` eller cookien `eventday_sso` fra app.eventday.dk). Admin-loginet i `checklist-config.js` gemmer også tokenet.
 - Det offentlige scan-flow `?a=<id>` bruger kun RPC'erne `qr_resolve_activity` (opslag på præcist id) og `qr_log_scan` (tæl, insert-only med loft).
 - SQL: `supabase/migrations/20261117190000_qr_rpcs.sql` (del 1 før deploy, LOCK-blokken efter). GAMES' `qrcode.html` bruger samme RPC'er og tabeller.
