@@ -29,7 +29,10 @@
   var STAFF_SESSION_KEY = APP + '_sso_session';
   var STAFF_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
   var RECHECK_INTERVAL_MS = 60 * 1000;
-  var CODE_LENGTH = 4;
+  var CODE_LENGTH = 6;
+  // Medarbejderkoder er 6 cifre; gamle koder og kundekoder er 4 tegn. Rene tal på 4 kan være starten på 6, så de sendes med knappen.
+  var AUTO_SEND = /^(\d{6}|(?=.*[A-Z]).{4})$/;
+  var CAN_SEND = /^(.{4}|\d{6})$/;
   var MAX_ATTEMPTS = 5;
   var LOCK_MS = 60 * 1000;
   // Roller som is_sso_crew_or_admin() (og dermed is_staff()) accepterer
@@ -101,6 +104,7 @@
   }
 
   function logout() {
+    if (window.eventdayLogout) window.eventdayLogout();
     try { localStorage.removeItem(STAFF_SESSION_KEY); } catch (e) {}
     notify();
   }
@@ -149,16 +153,22 @@
       '<p></p>' +
       '<a class="esso-btn primary" href="' + LOGIN_URL + '">' + EXT_SVG + '<span>Log ind på app.eventday.dk</span></a>' +
       '<button type="button" class="esso-btn ghost" data-act="retry">' + RETRY_SVG + '<span>Jeg er logget ind — prøv igen</span></button>' +
-      '<div class="esso-code"><label for="esso-code-input">Eller log ind med din kode</label>' +
-      '<input id="esso-code-input" data-testid="sso-code" inputmode="numeric" autocomplete="one-time-code" maxlength="' + CODE_LENGTH + '" placeholder="••••">' +
-      '<div class="esso-msg" role="alert"></div></div></div>';
+      '<form class="esso-code"><label for="esso-code-input">Eller log ind med din kode</label>' +
+      '<input id="esso-code-input" data-testid="sso-code" inputmode="numeric" autocomplete="one-time-code" maxlength="' + CODE_LENGTH + '" placeholder="••••••">' +
+      '<div class="esso-msg" role="alert"></div>' +
+      '<button type="submit" class="esso-btn primary">Log ind</button>' +
+      '<button type="button" class="esso-btn" data-new-code style="background:none;font-weight:400;text-decoration:underline">Glemt eller skift kode?</button></form></div>';
     gate.querySelector('p').textContent = APP_NAME + ' viser interne data og kræver, at du er logget ind. Log ind på app.eventday.dk — så er du også logget ind her.';
     gate.querySelector('[data-act=retry]').onclick = notify;
     var input = gate.querySelector('input');
     input.addEventListener('input', function () {
       var v = input.value.replace(/\s/g, '').toUpperCase().slice(0, CODE_LENGTH);
       input.value = v;
-      if (v.length === CODE_LENGTH) submit(v, input);
+      if (AUTO_SEND.test(v)) submit(v, input);
+    });
+    gate.querySelector('form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (CAN_SEND.test(input.value) && !input.disabled) submit(input.value, input);
     });
     // Valgfri «tilbage»-knap (fx QR: tilbage til den åbne generator)
     if (gateOpts.backLabel && gateOpts.onBack) {

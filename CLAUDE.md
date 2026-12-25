@@ -86,6 +86,6 @@ svar, og en kort ikke-teknisk opsummering til sidst. Alt andet er støj.
 
 ## RLS-lockdown på MAIN (2026-11-17, branch `security-rls`)
 
-- Appen er et staff-værktøj: `sso.js` sender platform-SSO-tokenet som `x-eventday-sso` på alle REST-kald og viser en login-skærm (4-cifret kode via `ef-verify-code` eller cookien `eventday_sso` fra app.eventday.dk). Admin-loginet i `checklist-config.js` gemmer også tokenet.
+- Appen er et staff-værktøj: `sso.js` sender platform-SSO-tokenet som `x-eventday-sso` på alle REST-kald og viser en login-skærm (personlig kode på 6 cifre via `ef-verify-code` eller cookien `eventday_sso` fra app.eventday.dk). Admin-loginet i `checklist-config.js` gemmer også tokenet.
 - Det offentlige scan-flow `?a=<id>` bruger kun RPC'erne `qr_resolve_activity` (opslag på præcist id) og `qr_log_scan` (tæl, insert-only med loft).
 - SQL: `supabase/migrations/20261117190000_qr_rpcs.sql` (del 1 før deploy, LOCK-blokken efter). GAMES' `qrcode.html` bruger samme RPC'er og tabeller.
