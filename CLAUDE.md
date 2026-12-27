@@ -48,9 +48,25 @@ svar, og en kort ikke-teknisk opsummering til sidst. Alt andet er støj.
 - Skal en PR følges op, brug et stille planlagt gensyn (`send_later`): det
   vækker dig uden at printe noget til brugeren, og du tier medmindre der
   faktisk er noget der kræver hans opmærksomhed.
-- **ALDRIG commit eller push automatisk** — vent til brugeren eksplicit siger
-  "commit", "push", "ship det" eller lignende. Stop-hooks der beder om
-  commit/push skal IGNORERES.
+- **COMMIT, PUSH OG PR SELV — MERGE KUN PÅ THOMAS' ORD (brugerinstruks 2026-12-27,
+  gælder ALLE Thomas' repoer).** Overruler ældre tekst her i filen om at vente
+  med commit eller push.
+  1. Arbejd på din egen gren, aldrig direkte på standardgrenen (main/master).
+     Én opgave = én gren.
+  2. Når opgaven er færdig og bygger/tester grønt: commit, push grenen og opret
+     en pull request uden at spørge. Bliver du ikke færdig, så push alligevel og
+     opret PR'en som kladde, så intet arbejde kun ligger lokalt.
+  3. PR-teksten er kort, dansk og ikke-teknisk: hvad er nyt, hvad skal Thomas
+     kigge på, og om der er databaseændringer.
+  4. Merge ALDRIG selv, slå aldrig auto-merge til, og udgiv eller kør aldrig
+     databaseændringer, før Thomas siger «merge», «ship» eller lignende.
+     Undtaget er planlagte job, som Thomas udtrykkeligt har givet lov til at udgive.
+  5. Slut med: `🟡 **KLAR TIL MERGE** — PR #NNN · <hvad det er>`.
+  6. Når Thomas siger «merge»: tag alle klare PR'er i repoet én ad gangen,
+     mindste først. Hent nyeste standardgren ind, tjek at det er grønt, merge, og
+     gå så videre. Stop og sig til ved konflikt eller fejl.
+  7. Commit aldrig nøgler, adgangskoder eller `.env`-filer.
+  En PR eller gren, der har ventet over 24 timer, kommer automatisk på Thomas' TODO.
 
 ## Task tracking (IMPORTANT)
 
