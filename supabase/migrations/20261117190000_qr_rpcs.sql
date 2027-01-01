@@ -1,5 +1,6 @@
 -- QR: offentlige RPC'er til RLS-lockdown på MAIN.
--- *** KØRES PÅ MAIN (ilbjytyukicbssqftmma) — IKKE ANVENDT ENDNU. Kør del 1 FØR deploy af QR/GAMES. ***
+-- *** KØRT PÅ MAIN (ilbjytyukicbssqftmma), både del 1 og del 2 (set i databasen 1/1-2027).
+--     Funktionerne og adgangsreglerne er siden ændret i 20270101200000_qr_hide_and_office_rights.sql. ***
 --
 -- Tabellerne qr_codes, qr_scans, qr_sections er delt mellem QR (index.html) og GAMES (qrcode.html).
 -- Begge apps er staff-værktøjer (generator, arkiv, scan-log, sektioner) — de sender nu platform-SSO
