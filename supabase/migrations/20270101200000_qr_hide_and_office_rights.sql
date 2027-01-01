@@ -1,3 +1,4 @@
+-- KØRT LIVE 2027-01-01.
 -- QR: slettede koder skjules, kontoret retter og sletter, og tælleren kan følge med til store events.
 -- *** KØRES PÅ MAIN (ilbjytyukicbssqftmma) FØR siden udgives: den nye side spørger på deleted_at. ***
 -- Den gamle side virker stadig bagefter, men kan ikke slette koder, før den nye er ude.

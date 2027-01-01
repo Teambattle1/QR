@@ -105,4 +105,4 @@ svar, og en kort ikke-teknisk opsummering til sidst. Alt andet er støj.
 
 - Appen er et staff-værktøj: `sso.js` sender platform-SSO-tokenet som `x-eventday-sso` på alle REST-kald og viser en login-skærm (personlig kode på 6 cifre via `ef-verify-code` eller cookien `eventday_sso` fra app.eventday.dk).
 - Det offentlige scan-flow `?a=<id>` bruger kun RPC'erne `qr_resolve_activity` (opslag på præcist id) og `qr_log_scan` (tæl, insert-only med loft).
-- SQL: `supabase/migrations/20261117190000_qr_rpcs.sql` (kørt, også LOCK-blokken) og `20270101200000_qr_hide_and_office_rights.sql` (skal køres, FØR siden udgives).
+- SQL: `supabase/migrations/20261117190000_qr_rpcs.sql` (kørt, også LOCK-blokken) og `20270101200000_qr_hide_and_office_rights.sql` (kørt live 2027-01-01).
