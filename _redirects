@@ -1,0 +1,10 @@
+# Interne filer i kodelageret må ikke kunne hentes fra siden.
+/CLAUDE.md / 404!
+/README.md / 404!
+/PRODUCT.md / 404!
+/DESIGN.md / 404!
+/skills-lock.json / 404!
+/supabase/* / 404!
+/tests/* / 404!
+/.claude/* / 404!
+/.impeccable/* / 404!
