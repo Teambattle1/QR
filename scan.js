@@ -2,24 +2,18 @@
 // farvede kort (fx hvid kode på orange) og skævt lys læses først, når kontrasten er strakt ud, og ZXing
 // klarer de billeder, jsQR ikke kan. Derfor to motorer.
 
-const ZXING = ['https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js', 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'];
 const MAX_SIDE = 800;
 
 let detector = null;
 let jsQR = null;
-let zxing = null;
+let zxing = null;   // biblioteket, når det er landet
+let loading = null;
 let live = null; // { stream, track, video, timer }
-
-const loadScript = (src) => new Promise((done) => {
-  const s = document.createElement('script');
-  s.src = src; s.onload = s.onerror = done;
-  document.head.append(s);
-});
 
 /** Hentes i baggrunden: scanningen begynder med jsQR og tager ZXing med, når den er landet. */
 function loadZXing() {
-  zxing ??= (async () => { for (const src of ZXING) { if (!window.ZXing) await loadScript(src); } })();
-  return zxing;
+  loading ??= import('./vendor/zxing.js').then((m) => { zxing = m; }, () => { loading = null; });
+  return loading;
 }
 
 async function loadDecoder() {
@@ -54,10 +48,10 @@ function stretchContrast(data) {
 const readJsQR = (img) => { try { return jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' })?.data || null; } catch { return null; } };
 
 function readZXing(img, inverted) {
-  const Z = window.ZXing;
+  const Z = zxing;
   if (!Z) return null;
   try {
-    let src = new Z.RGBLuminanceSource(img.data, img.width, img.height);
+    let src = new Z.RGBLuminanceSource(new Int32Array(img.data.buffer), img.width, img.height); // ét tal pr. punkt; rå bytes læses som støj
     if (inverted) src = src.invert();
     const hints = new Map([[Z.DecodeHintType.TRY_HARDER, true]]);
     return new Z.QRCodeReader().decode(new Z.BinaryBitmap(new Z.HybridBinarizer(src)), hints)?.getText() || null;
