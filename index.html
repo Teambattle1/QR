@@ -2,6 +2,10 @@
 <html lang="da">
 <head>
     <meta charset="UTF-8">
+    <script>
+        // En gæst har scannet en kode med tæller (?a=…): videre til den lille gæsteside, før værktøjet hentes
+        if (/[?&]a=/.test(location.search)) { document.documentElement.classList.add('visit'); location.replace('guest.html' + location.search); }
+    </script>
     <!-- SMS-trin til medarbejder-login; skal ligge før alle andre scripts -->
     <script src="staff-sms.js" data-app="qr"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -12,12 +16,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,800..900&family=Outfit:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="qr.css">
-    <script>
-        // En gæst har scannet en kode med tæller (?a=…): vis kun det, koden fører til
-        if (/[?&]a=/.test(location.search)) document.documentElement.classList.add('visit');
-    </script>
     <!-- Platform-SSO: staff-token på databasekald + login-skærm (se sso.js) -->
-    <script src="sso.js" data-app="qr" data-app-name="QR" data-extra-keys="qr_admin_session"></script>
+    <script src="sso.js" data-app="qr" data-app-name="QR"></script>
     <script type="module" src="qr.js"></script>
 </head>
 <body>
@@ -43,11 +43,7 @@
         <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     </svg>
 
-    <main id="visit" class="visit-page" aria-live="polite">
-        <h1 id="visit-name">Åbner …</h1>
-        <p id="visit-desc"></p>
-        <p id="visit-text"></p>
-    </main>
+    <main class="visit-page"><h1>Åbner …</h1></main>
 
     <div class="app">
         <header class="top">
@@ -80,6 +76,7 @@
                         <legend>Hvad skal koden gøre?</legend>
                         <label class="pick"><input type="radio" name="type" value="simple" checked><span><b>Åbne et link eller vise en tekst</b>Linket ligger i selve koden. Skal det rettes, skal koden printes igen.</span></label>
                         <label class="pick"><input type="radio" name="type" value="activity"><span><b>Åbne et link og tælle scanninger</b>Linket kan rettes bagefter, uden at koden skal printes igen.</span></label>
+                        <p class="hint" id="type-locked" hidden>Koden kan hænge ude, så den bliver ved med at tælle. Skal det være en anden slags kode, så lav en ny.</p>
                     </fieldset>
                     <label class="field"><span>Link eller tekst</span><textarea name="where" id="qr-data" rows="2" placeholder="https://"></textarea></label>
                     <a id="try" class="linkish" target="_blank" rel="noopener" hidden>Prøv linket <svg class="i" aria-hidden="true"><use href="#i-out"/></svg></a>
@@ -134,7 +131,7 @@
                 <a href="https://gear.eventday.dk/maerk"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg> Mærk med QR eller NFC</a>
                 <a href="https://gear.eventday.dk/labels"><svg class="i" aria-hidden="true"><use href="#i-print"/></svg> Print QR-labels</a>
             </nav>
-            <div class="foot-row"><button type="button" class="linkish" id="btn-backup">Backup</button><span id="admin-slot"></span><span class="version-badge">v2.0</span></div>
+            <div class="foot-row"><button type="button" class="linkish" id="btn-backup" hidden>Backup</button><button type="button" class="linkish" id="btn-deleted" hidden>Slettede koder</button><span id="admin-slot"></span><span class="version-badge">v2.0</span></div>
         </footer>
     </div>
 

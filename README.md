@@ -8,9 +8,11 @@ Siden er ren HTML, CSS og JavaScript uden build. Åbn den fra en webserver (fx `
 |-----|---------|
 | `index.html` | siderne Koder, Ny kode og Scan + ikoner |
 | `qr.css` | udseende og print |
-| `qr.js` | data, ark, formular, scanning og gæstevisning |
+| `qr.js` | data, ark, formular og scanning |
+| `code.js` | reglerne for de printede koder (testes med `node --test tests/*.test.mjs`) |
+| `guest.html` | siden, en gæst rammer, når hun scanner en kode med tæller |
 | `scan.js` | kamera og aflæsning (telefonens egen læser, ellers jsQR og ZXing) |
 | `print.js` | tegning af koder, kort i kreditkortstørrelse og A4-ark |
 | `nfc.js` | kopi af GEAR's NFC-del |
-| `vendor/` | jsQR og qrcode, lavet med esbuild |
+| `vendor/` | jsQR, ZXing og qrcode, lavet med esbuild |
 | `sso.js`, `staff-sms.js`, `checklist/` | login og Checklist mode (fælles kopier) |

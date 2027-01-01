@@ -79,29 +79,30 @@ svar, og en kort ikke-teknisk opsummering til sidst. Alt andet er støj.
 
 ## Sådan er appen bygget (redesign 25/12-2026, Impeccable)
 
-- Ren HTML/CSS/JS uden build: `index.html` (sider + ikoner), `qr.css`, `qr.js` (data, ark, formular, scan, gæst), `scan.js` (kamera + aflæsning), `print.js` (tegning, kort, A4), `nfc.js` (KOPI af GEAR's `src/lib/nfc.ts`, ret dér). Biblioteker ligger i `vendor/` (esbuild); kun ZXing hentes udefra, og kun ved scanning.
+- Ren HTML/CSS/JS uden build: `index.html` (sider + ikoner), `qr.css`, `qr.js` (data, ark, formular, scan), `code.js` (reglerne for printede koder, testet), `guest.html` (gæstens side, helt for sig selv), `scan.js` (kamera + aflæsning), `print.js` (tegning, kort, A4), `nfc.js` (KOPI af GEAR's `src/lib/nfc.ts`, ret dér). Biblioteker ligger i `vendor/` (esbuild); intet program hentes udefra.
+- **Test:** `node --test tests/*.test.mjs` (ingen pakker). Kør den, hver gang `code.js` eller `guest.html` ændres.
 - **Tre sider**: Koder / Ny kode / Scan (`?vis=koder|ny|scan`). Fanernes `data-tab` (saved/generator/scanner) er nøgler i Checklist mode og må ikke omdøbes. «Ny kode» er åben for alle; resten kræver login (`EventdaySso.requireLogin`).
-- **Databasen er facit** (`qr_codes`, `qr_sections`, `qr_scans` via REST, `rest()`): der gemmes dér først, og fejl vises altid. Uden adgang svarer databasen med nul rækker uden fejl, derfor tjekker `change()` svaret. `scan_count` sendes aldrig med ved «Ret» (ellers skrues tælleren tilbage). localStorage `qr_koder_v2` er kun en kopi til hurtig visning.
-- **Kode med tæller** (`type='activity'`) = `https://qr.eventday.dk/?a=<id>`. Linket slås op i databasen ved hver scanning, så det kan rettes, uden at koden printes igen, også for gamle koder med `&to=` i adressen (`to` bruges kun, når koden ikke findes, og kun til egne domæner). Ændr ALDRIG id eller adressen: koderne hænger ude.
-- **Gæster** (`?a=…`) ser kun det, koden fører til (`visit()`), aldrig værktøjet.
+- **Databasen er facit** (`qr_codes`, `qr_sections`, `qr_scans` via REST, `rest()`): der gemmes dér først, og fejl vises altid. Uden adgang svarer databasen med nul rækker uden fejl, derfor tjekker `change()` svaret. «Ret» henter koden frisk og sender kun de felter, der er ændret, så en kollegas rettelse ikke rulles tilbage. localStorage `qr_koder_v2` er kun en kopi til hurtig visning og slettes, når der ikke er login.
+- **Slet = skjul** (`deleted_at`): koden holder op med at virke, men kan hentes tilbage under «Slettede koder». Kontoret (`is_office_staff()`) retter og sletter; instruktører ser, scanner og laver nye.
+- **Kode med tæller** (`type='activity'`) = `https://qr.eventday.dk/?a=<id>`. Linket slås op i databasen ved hver scanning, så det kan rettes, uden at koden printes igen, også for gamle koder med `&to=` i adressen (`to` bruges kun, når koden ikke findes, og kun til egne domæner). Ændr ALDRIG id, type eller adresse: koderne hænger ude (`toRow()` i `code.js` låser dem). Gamle koder peger på `games.eventday.dk/qrcode?a=<id>` og viderestilles hertil med samme `a` og `to`. Et nyt billede af en kode med tæller har «Virker først, når den er gemt» hen over sig.
+- **Gæster** (`?a=…`) sendes fra toppen af `index.html` til `guest.html` og ser aldrig værktøjet. Opslaget prøves tre gange; svarer databasen ikke, står der «Dårligt net» med «Prøv igen», og kun når koden virkelig ikke findes, står der «ikke i brug længere». Tællingen sendes samtidig med opslaget, så gæsten ikke venter på den.
 - **Gear** har egne koder i GEAR. Scannes en her, vises navnet med «Åbn i GEAR»; bunden af siden har genvejene Scan / Mærk / Print labels.
 - Design: `DESIGN.md` (EventDays «Løbsskilte», nat) og `PRODUCT.md`. Impeccable ligger i `.claude/skills/impeccable`.
 
-## Admin-login (kode tjekkes på serveren)
+## Login
 
-- Knappen «Admin» (lås) sidder nederst på siden (`#admin-slot`). Den åbner en kode-dialog; koden sendes til den fælles edge function `ef-verify-code` på Supabase MAIN — **ingen kode står i klienten**. Admin = svaret `type: 'admin'` (master-koden) eller `type: 'user_sites'` med rolle `admin`/`ef_admin`.
-- 5 forkerte forsøg → 60 sek. pause. Sessionen ligger i `localStorage` `qr_admin_session` = `{ name, expiresAt }` i 12 timer; «Admin · Log ud» rydder den.
-- Al koden ligger i `checklist/checklist-config.js`. Loginet gater KUN Checklist mode.
+- Ét login: login-skærmen i `sso.js` (koden tjekkes af `ef-verify-code` på serveren — **ingen kode står i klienten**) eller det fælles login fra app.eventday.dk.
+- Nederst på siden (`#admin-slot`, `checklist/checklist-config.js`): «Log ind», eller «Log ud» for alle, der er logget ind, og «Checklist mode», når login'et har rollen `admin`/`ef_admin`. «Log ud» logger ud af alle eventday-apps på enheden.
 
 ## Checklist mode
 
 - Admin-lag til at pege på fejl → skærmbillede → dagens pakke → `/checklist dd/mm-A` i Claude Code (`.claude/skills/checklist/SKILL.md`). App-nøgle **`qr`** (Supabase MAIN `cm_packages`/`cm_items`).
-- Kontakten: log ind som admin → knappen «Checklist mode» ved siden af «Admin · Log ud». `?checklist=1` virker også (kun som admin).
+- Kontakten: log ind som admin → knappen «Checklist mode» ved siden af «Log ud». `?checklist=1` virker også (kun som admin).
 - Filer: `checklist/checklist-config.js` (vores opsætning: admin-gate, skærm-register `SCREENS` — nøglen er `/` + aktiv fanes `data-tab`), `checklist/checklist-loader.js` + `checklist/checklist-mode.js` = kopier af Checklist-kittets udgave uden React (`teambattle-workspace/checklist-kit/vanilla/dist/`). **Ret aldrig de to kopier her** — ret i kittet og kopiér ud igen. Den store fil hentes kun for en admin med laget tændt.
 - Ny fane i `index.html` = én række i `SCREENS`.
 
 ## RLS-lockdown på MAIN (2026-11-17, branch `security-rls`)
 
-- Appen er et staff-værktøj: `sso.js` sender platform-SSO-tokenet som `x-eventday-sso` på alle REST-kald og viser en login-skærm (personlig kode på 6 cifre via `ef-verify-code` eller cookien `eventday_sso` fra app.eventday.dk). Admin-loginet i `checklist-config.js` gemmer også tokenet.
+- Appen er et staff-værktøj: `sso.js` sender platform-SSO-tokenet som `x-eventday-sso` på alle REST-kald og viser en login-skærm (personlig kode på 6 cifre via `ef-verify-code` eller cookien `eventday_sso` fra app.eventday.dk).
 - Det offentlige scan-flow `?a=<id>` bruger kun RPC'erne `qr_resolve_activity` (opslag på præcist id) og `qr_log_scan` (tæl, insert-only med loft).
-- SQL: `supabase/migrations/20261117190000_qr_rpcs.sql` (del 1 før deploy, LOCK-blokken efter). GAMES' `qrcode.html` bruger samme RPC'er og tabeller.
+- SQL: `supabase/migrations/20261117190000_qr_rpcs.sql` (kørt, også LOCK-blokken) og `20270101200000_qr_hide_and_office_rights.sql` (skal køres, FØR siden udgives).

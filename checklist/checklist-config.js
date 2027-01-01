@@ -5,42 +5,12 @@
  * React). checklist-loader.js og checklist-mode.js er kopier derfra og må IKKE
  * rettes her — ret i kittet og kopiér dist/ ud igen.
  *
- * Admin-login: koden tjekkes på SERVEREN af den fælles edge function
- * ef-verify-code på Supabase MAIN — ingen kode står i klienten. Admin =
- * svaret type 'admin' (master-koden) eller type 'user_sites' med rolle
- * admin/ef_admin. 5 forkerte forsøg → 60 sek. pause. Sessionen ligger i
- * localStorage 'qr_admin_session' = { name, token, expiresAt } i 12 timer; «Log ud»
- * rydder den, og laget slukker selv, når den er væk eller udløbet. `token` er
- * sessionToken fra ef-verify-code — sso.js sender det som x-eventday-sso (RLS-lockdown).
- *
- * Login gater KUN Checklist mode. Knappen sidder nederst på siden (#admin-slot).
+ * Login er appens almindelige login (sso.js). Checklist mode vises, når login'et har
+ * rollen admin/ef_admin. Knapperne sidder nederst på siden (#admin-slot).
  * Ny fane i appen = én række i SCREENS (nøglen er '/' + fanens data-tab).
  */
 (function () {
-  var SESSION_KEY = 'qr_admin_session';
-  var SESSION_MS = 12 * 60 * 60 * 1000;
-  var MAX_ATTEMPTS = 5;
-  var LOCK_MS = 60 * 1000;
-  var VERIFY_URL = 'https://ilbjytyukicbssqftmma.supabase.co/functions/v1/ef-verify-code';
-  // MAIN's offentlige anon-nøgle (samme som appen selv og kittets cmMainClient bruger).
-  var ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlsYmp5dHl1a2ljYnNzcWZ0bW1hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTQ4MzA0NjEsImV4cCI6MjA3MDQwNjQ2MX0.I_PWByMPcOYhWgeq9MxXgOo-NCZYfEuzYmo35XnBFAY';
-
-  // ── Session ─────────────────────────────────────────────────────────
-  function readSession() {
-    try {
-      var s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-      if (s && typeof s.expiresAt === 'number' && s.expiresAt > Date.now()) return s;
-      if (s) localStorage.removeItem(SESSION_KEY);
-    } catch (e) { /* privat fane / blokeret lager */ }
-    return null;
-  }
-  function writeSession(name, token) {
-    try { localStorage.setItem(SESSION_KEY, JSON.stringify({ name: name || 'Admin', token: token || '', expiresAt: Date.now() + SESSION_MS })); } catch (e) {}
-  }
-  function clearSession() {
-    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
-  }
-  function isAdmin() { return !!readSession(); }
+  function isAdmin() { return ['admin', 'ef_admin'].indexOf(window.EventdaySso.role()) !== -1; }
 
   // ── Skærm → fil (én side; fanerne er skærmene) ─────────────────────
   function routeKey() {
@@ -66,31 +36,9 @@
     routeKey: routeKey,
     screens: SCREENS,
     get version() { return appVersion(); },
-    // Staff-token til cm_* (RLS): sso.js' token, hvis siden har det; ellers finder kittet selv .eventday.dk-cookien.
-    ssoToken: function () { return window.EventdaySso ? window.EventdaySso.getToken() : ''; },
+    // Staff-token til cm_* (RLS)
+    ssoToken: window.EventdaySso.getToken,
   };
-
-  // ── Login mod serveren ─────────────────────────────────────────────
-  var attempts = 0;
-  var lockedUntil = 0;
-
-  function verify(code) {
-    return fetch(VERIFY_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: ANON_KEY, Authorization: 'Bearer ' + ANON_KEY },
-      body: JSON.stringify({ code: code }),
-    }).then(function (res) {
-      // Et afvist svar kan komme som 4xx med JSON — læs det alligevel.
-      return res.json().catch(function () { return {}; });
-    });
-  }
-
-  function adminNameFrom(data) {
-    if (!data) return null;
-    if (data.type === 'admin') return data.adminName || 'Admin';
-    if (data.type === 'user_sites' && (data.role === 'admin' || data.role === 'ef_admin')) return data.name || 'Admin';
-    return null;
-  }
 
   // ── UI ─────────────────────────────────────────────────────────────
   var LOCK_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" style="width:16px;height:16px;flex:none" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
@@ -100,11 +48,10 @@
     '.qr-admin-bar{display:inline-flex;flex-wrap:wrap;gap:0 24px;align-items:center}',
     '.qr-admin-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}',
     '.qr-admin-btn:hover{text-decoration:underline}',
-    '.qr-admin-box input.qr-admin-code{width:100%;min-height:52px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--text);font-size:24px;letter-spacing:10px;text-align:center}',
-    '.qr-admin-err{min-height:20px;font-size:15px;color:var(--red)}',
   ].join('\n');
 
-  var bar, dialog, input, errEl, okBtn;
+  var bar;
+  var shown = null;
 
   function el(tag, attrs, html) {
     var e = document.createElement(tag);
@@ -113,117 +60,29 @@
     return e;
   }
 
+  function addButton(testid, svg, label, onclick, title) {
+    var b = el('button', { type: 'button', class: 'qr-admin-btn', 'data-testid': testid, title: title || '' }, svg + '<span>' + label + '</span>');
+    b.onclick = onclick;
+    bar.appendChild(b);
+  }
+
   function renderBar() {
-    if (!bar) return;
-    var s = readSession();
+    var staff = window.EventdaySso.isStaff();
+    var state = staff + '/' + isAdmin();
+    if (state === shown) return;
+    shown = state;
     bar.innerHTML = '';
-    if (s) {
-      var cm = el('button', { type: 'button', class: 'qr-admin-btn on', 'data-testid': 'qr-checklist' }, CHECK_SVG + '<span>Checklist mode</span>');
-      cm.onclick = function () { if (window.ChecklistKit) window.ChecklistKit.openPanel(); };
-      var out = el('button', { type: 'button', class: 'qr-admin-btn', 'data-testid': 'qr-admin-logout', title: 'Logget ind som ' + s.name }, LOCK_SVG + '<span>Admin · Log ud</span>');
-      out.onclick = function () {
-        clearSession();
-        // «Log ud» logger også ud af appens staff-login (sso.js), så tabellerne lukker igen
-        if (window.EventdaySso) window.EventdaySso.logout();
-        renderBar();
-      };
-      bar.appendChild(cm);
-      bar.appendChild(out);
-    } else {
-      var login = el('button', { type: 'button', class: 'qr-admin-btn', 'data-testid': 'qr-admin-login' }, LOCK_SVG + '<span>Admin</span>');
-      login.onclick = openDialog;
-      bar.appendChild(login);
-    }
-  }
-
-  function setError(msg) { if (errEl) errEl.textContent = msg || ''; }
-
-  function openDialog() {
-    if (!dialog) buildDialog();
-    input.value = '';
-    setError(Date.now() < lockedUntil ? 'For mange forkerte forsøg — vent lidt.' : '');
-    // role=dialog kun mens den er åben — ellers melder Checklist mode en skjult dialog som skærmens tilstand.
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.classList.add('show');
-    setTimeout(function () { input.focus(); }, 30);
-  }
-  function closeDialog() {
-    if (!dialog) return;
-    dialog.classList.remove('show');
-    dialog.removeAttribute('role');
-    dialog.removeAttribute('aria-modal');
-  }
-
-  function buildDialog() {
-    dialog = el('div', { class: 'modal', 'data-testid': 'qr-admin-dialog', 'aria-labelledby': 'qr-admin-title' });
-    dialog.innerHTML =
-      '<form class="modal-box qr-admin-box" novalidate>' +
-      '<h3 id="qr-admin-title">Admin-login</h3>' +
-      '<div class="modal-msg">Skriv din admin-kode.</div>' +
-      '<input class="qr-admin-code" data-testid="qr-admin-code" type="password" inputmode="numeric" autocomplete="one-time-code" maxlength="12" aria-label="Admin-kode">' +
-      '<div class="qr-admin-err" data-testid="qr-admin-error" role="alert"></div>' +
-      '<div class="modal-actions">' +
-      '<button type="button" class="btn" data-act="cancel">Annuller</button>' +
-      '<button type="submit" class="btn primary" data-testid="qr-admin-submit">Log ind</button>' +
-      '</div></form>';
-    document.body.appendChild(dialog);
-    input = dialog.querySelector('input');
-    errEl = dialog.querySelector('.qr-admin-err');
-    okBtn = dialog.querySelector('[type=submit]');
-    dialog.querySelector('[data-act=cancel]').onclick = closeDialog;
-    dialog.addEventListener('click', function (e) { if (e.target === dialog) closeDialog(); });
-    dialog.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDialog(); });
-    dialog.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); submit(); });
-  }
-
-  function submit() {
-    var code = (input.value || '').trim();
-    if (!code) return;
-    if (Date.now() < lockedUntil) {
-      setError('For mange forkerte forsøg — prøv igen om ' + Math.ceil((lockedUntil - Date.now()) / 1000) + ' sek.');
-      return;
-    }
-    okBtn.disabled = true;
-    setError('');
-    verify(code)
-      .then(function (data) {
-        var name = adminNameFrom(data);
-        if (name) {
-          attempts = 0;
-          writeSession(name, data.sessionToken);
-          closeDialog();
-          renderBar();
-          return;
-        }
-        fail('Koden giver ikke admin-adgang.');
-      })
-      .catch(function () { setError('Kunne ikke nå serveren — tjek forbindelsen og prøv igen.'); })
-      .then(function () { okBtn.disabled = false; });
-  }
-
-  function fail(msg) {
-    attempts += 1;
-    input.value = '';
-    if (attempts >= MAX_ATTEMPTS) {
-      attempts = 0;
-      lockedUntil = Date.now() + LOCK_MS;
-      setError('For mange forkerte forsøg — prøv igen om 60 sek.');
-    } else {
-      setError(msg + ' (' + (MAX_ATTEMPTS - attempts) + ' forsøg tilbage)');
-    }
-    input.focus();
+    if (isAdmin()) addButton('qr-checklist', CHECK_SVG, 'Checklist mode', function () { if (window.ChecklistKit) window.ChecklistKit.openPanel(); });
+    if (staff) addButton('qr-logout', LOCK_SVG, 'Log ud', window.EventdaySso.logout, 'Logger ud af alle EventDay-apps på enheden');
+    else addButton('qr-login', LOCK_SVG, 'Log ind', function () { document.querySelector('.tab[data-tab="saved"]').click(); });
   }
 
   function boot() {
-    var style = el('style', {}, CSS);
-    document.head.appendChild(style);
+    document.head.appendChild(el('style', {}, CSS));
     bar = el('div', { class: 'qr-admin-bar', 'data-testid': 'qr-admin-bar' });
-    (document.getElementById('admin-slot') || document.body).appendChild(bar);
+    document.getElementById('admin-slot').appendChild(bar);
     renderBar();
-    // Udløb og log ud i en anden fane: knapperne følger med (laget tjekker selv hvert 3. sek.).
-    window.addEventListener('storage', function (e) { if (!e.key || e.key === SESSION_KEY) renderBar(); });
-    setInterval(renderBar, 60 * 1000);
+    window.EventdaySso.onChange(renderBar);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

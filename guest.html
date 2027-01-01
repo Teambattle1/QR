@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b0b0b">
+    <title>QR by TeamBattle</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <style>
+        body { box-sizing: border-box; display: grid; align-content: center; justify-items: start; gap: 14px; min-height: 100vh; max-width: 60ch; margin: 0 auto; padding: 32px 24px; background: #0b0b0b; color: #f4f4f2; font: 18px/1.5 system-ui, sans-serif; }
+        h1, p { margin: 0; }
+        h1 { font-size: 34px; line-height: 1.15; }
+        #text { font-size: 20px; white-space: pre-line; overflow-wrap: anywhere; }
+        button { min-height: 52px; padding: 0 28px; border: 0; border-radius: 10px; background: #c63c0b; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+        button:focus-visible { outline: 3px solid #f1592a; outline-offset: 3px; }
+        [hidden] { display: none; }
+    </style>
+</head>
+<body aria-live="polite">
+    <h1 id="name">Åbner …</h1>
+    <p id="desc"></p>
+    <p id="text"></p>
+    <button type="button" id="again" hidden>Prøv igen</button>
+
+    <script>
+        // En gæst har scannet en kode med tæller: tæl, og send videre. Siden står helt for sig selv
+        // (ingen skrifttyper, login eller værktøj), så den også åbner på dårligt net.
+        const API = 'https://ilbjytyukicbssqftmma.supabase.co/rest/v1/rpc/';
+        const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlsYmp5dHl1a2ljYnNzcWZ0bW1hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTQ4MzA0NjEsImV4cCI6MjA3MDQwNjQ2MX0.I_PWByMPcOYhWgeq9MxXgOo-NCZYfEuzYmo35XnBFAY'; // offentlig nøgle
+        const TRIES = 3;
+        const TIMEOUT_MS = 6000;
+        const PAUSE_MS = 1000;
+        const params = new URLSearchParams(location.search);
+        const id = params.get('a');
+        const $ = (key) => document.getElementById(key);
+        const isLink = (s) => /^https?:\/\/\S+$/i.test(s || '');
+        const asLink = (s) => (/^[\wæøå-]+(\.[\wæøå-]+)*\.[a-zæøå]{2,}([/?#]\S*)?$/i.test(s) ? `https://${s}` : s); // samme regel som code.js
+
+        function say(name, desc = '', text = '', again = false) {
+            $('name').textContent = name; $('desc').textContent = desc; $('text').textContent = text; $('again').hidden = !again;
+        }
+
+        async function rpc(fn, args, keepalive = false) {
+            const stop = new AbortController();
+            const timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+            try {
+                const r = await fetch(API + fn, { method: 'POST', body: JSON.stringify(args), signal: stop.signal, keepalive, headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' } });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return await r.json();
+            } finally { clearTimeout(timer); }
+        }
+
+        /** Samme id som i qr.js. Tåler privat vindue og ældre telefoner. */
+        function newDevice() {
+            const fresh = `dev_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+            try {
+                const saved = JSON.parse(localStorage.getItem('qr_device'));
+                if (saved) return saved;
+                localStorage.setItem('qr_device', JSON.stringify(fresh));
+            } catch { /* blokeret lager */ }
+            return fresh;
+        }
+        const device = newDevice();
+
+        // Tællingen sendes samtidig med opslaget, så gæsten aldrig venter på den. Ukendte koder tælles ikke i databasen.
+        let counted = false;
+        function count() {
+            if (counted) return;
+            counted = true;
+            rpc('qr_log_scan', { p_qr_id: id, p_source: 'url', p_device_id: device }, true).catch(() => { counted = false; });
+        }
+
+        /** Koden, null når den ikke findes, eller en fejl, når databasen ikke kunne nås. */
+        async function find() {
+            for (let n = 1; ; n++) {
+                count();
+                try { return await rpc('qr_resolve_activity', { p_id: id }); } catch (e) {
+                    if (n === TRIES) throw e;
+                    say('Åbner …', 'Nettet er langsomt. Prøver igen …');
+                    await new Promise((r) => { setTimeout(r, PAUSE_MS); });
+                }
+            }
+        }
+
+        /** ?to= i en gammel printet kode kan skrives af hvem som helst og må derfor kun føre til vores egne sider. */
+        function ownSite(raw) {
+            try {
+                const u = new URL(raw);
+                return u.protocol === 'https:' && !u.username && !u.password && /(^|\.)(eventday|teambattle)\.dk$/i.test(u.hostname) ? u.href : null;
+            } catch { return null; }
+        }
+
+        async function visit() {
+            say('Åbner …');
+            let code = null;
+            let offline = false;
+            try { code = await find(); } catch { offline = true; }
+            // Linket i databasen vinder over det i koden, så et rettet link også gælder gamle print
+            const to = asLink(((code && code.target) || '').trim()) || ownSite(params.get('to'));
+            if (isLink(to)) { location.replace(to); return; }
+            if (offline) say('Dårligt net', 'Vi kunne ikke hente siden. Poor connection, please try again.', '', true);
+            else if (code) say(code.name || 'TeamBattle', code.description || '', to || '');
+            else say('Koden er ikke i brug længere', 'This code is no longer in use.');
+        }
+
+        $('again').onclick = visit;
+        if (id) visit(); else location.replace('./');
+    </script>
+</body>
+</html>

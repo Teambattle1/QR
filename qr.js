@@ -1,4 +1,5 @@
-import { cardCanvas, contrast, printCodes, qrCanvas } from './print.js';
+import { asLink, changes, isLink, toRow } from './code.js';
+import { cardCanvas, contrast, printCodes, qrCanvas, stamp } from './print.js';
 import { decodePhoto, setCamera, startCamera, stopCamera } from './scan.js';
 import { nfcSupport, readNfc, writeNfc } from './nfc.js';
 
@@ -7,11 +8,14 @@ import { nfcSupport, readNfc, writeNfc } from './nfc.js';
 
 const API = 'https://ilbjytyukicbssqftmma.supabase.co/rest/v1/';
 const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlsYmp5dHl1a2ljYnNzcWZ0bW1hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTQ4MzA0NjEsImV4cCI6MjA3MDQwNjQ2MX0.I_PWByMPcOYhWgeq9MxXgOo-NCZYfEuzYmo35XnBFAY'; // offentlig nøgle; adgangen styres i databasen (x-eventday-sso fra sso.js)
-const HOME = 'https://qr.eventday.dk/';
 const FIELDS = 'id,type,name,section,data,description,target,size,ecl,fg,bg,scan_count,last_scan,created_at';
 const CACHE = 'qr_koder_v2';
+const SAVE_MS = 20000;  // så længe må databasen være om at svare
+const LOOKUP_MS = 6000; // ved scanning
 const sso = window.EventdaySso;
 const $ = (id) => document.getElementById(id);
+/** Kontoret retter og sletter; instruktører scanner og laver nye. Databasen har samme regel, her skjules kun knapperne. */
+const office = () => !!sso.getToken() && sso.role() !== 'crew';
 
 // ── Byggeklodser ────────────────────────────────────────────────────────────────────────────────
 function h(tag, props = {}, ...kids) {
@@ -34,7 +38,7 @@ function icon(name) {
 const button = (label, onclick, { name, cls = 'btn', ...props } = {}) => h('button', { type: 'button', className: cls, onclick, ...props }, name && icon(name), label);
 
 let toastTimer = 0;
-function toast(text, isError = false) {
+function toast(text, isError = false, ms = isError ? 5000 : 2400) {
   const t = $('toast');
   ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(t); // et åbent ark ligger over alt andet
   t.textContent = text;
@@ -42,7 +46,7 @@ function toast(text, isError = false) {
   void t.offsetWidth;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), isError ? 5000 : 2400);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 /** Et ark. Lukkes med krydset, Esc eller et tryk udenfor. */
@@ -70,9 +74,6 @@ const ask = (title, { text, value, ok = 'OK', danger = false }) => new Promise((
 
 const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { return; } };
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
-const isLink = (s) => /^https?:\/\/\S+$/i.test(s || '');
-/** «www.dr.dk» er også et link */
-const asLink = (s) => (/^(?!\d+(\.\d+)*$)[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(s) ? `https://${s}` : s);
 function when(iso) {
   const d = new Date(iso);
   const time = d.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
@@ -85,26 +86,27 @@ function download(canvas, name) {
 const copy = (text) => navigator.clipboard.writeText(text).then(() => toast('Kopieret'), () => toast('Kunne ikke kopiere', true));
 
 // ── Database ────────────────────────────────────────────────────────────────────────────────────
-async function rest(path, method = 'GET', body = undefined, prefer = 'return=representation') {
+async function rest(path, method = 'GET', body = undefined, prefer = 'return=representation', ms = SAVE_MS) {
   const r = await sso.fetchWithSso(API + path, {
-    method, body: body && JSON.stringify(body),
+    method, body: body && JSON.stringify(body), signal: AbortSignal.timeout?.(ms),
     headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: prefer },
   });
   const text = await r.text();
   if (!r.ok) throw new Error(text || `HTTP ${r.status}`);
   return text ? JSON.parse(text) : null;
 }
-const rpc = (fn, args) => rest(`rpc/${fn}`, 'POST', args);
+const rpc = (fn, args) => rest(`rpc/${fn}`, 'POST', args, undefined, LOOKUP_MS);
 const is = (v) => `eq.${encodeURIComponent(v)}`;
-/** Ret eller slet: uden adgang svarer databasen med nul rækker og ingen fejl, så svaret tjekkes. */
-async function change(id, method, body) {
-  const rows = await rest(`qr_codes?id=${is(id)}&select=${FIELDS}`, method, body);
-  if (!rows?.length) throw new Error('nul rækker');
+const NO_ROWS = 'nul rækker';
+/** Ret: uden adgang svarer databasen med nul rækker og ingen fejl, så svaret tjekkes. */
+async function change(id, body) {
+  const rows = await rest(`qr_codes?id=${is(id)}&select=${FIELDS}`, 'PATCH', body);
+  if (!rows?.length) throw new Error(NO_ROWS);
   return rows[0];
 }
 /** Kør en ændring, og vis en fejl, hvis den ikke nåede databasen. */
 async function attempt(what, run) {
-  try { await run(); return true; } catch (e) { console.warn(what, e); toast(`${what}. Tjek nettet, og prøv igen.`, true); return false; }
+  try { await run(); return true; } catch (e) { console.warn(what, e); toast(`${what}. ${e.message === NO_ROWS ? 'Den er slettet, eller du har ikke adgang til at rette den.' : 'Tjek nettet, og prøv igen.'}`, true); return false; }
 }
 
 let { codes, folders } = load(CACHE, { codes: [], folders: [] });
@@ -113,8 +115,9 @@ const remember = () => save(CACHE, { codes, folders });
 let pulling = null;
 const pull = () => (pulling ??= fetchAll().finally(() => { pulling = null; }));
 async function fetchAll() {
+  if (!sso.getToken()) return;
   try {
-    const [c, f] = await Promise.all([rest(`qr_codes?select=${FIELDS}&order=created_at.desc`), rest('qr_sections?select=name&order=created_at')]);
+    const [c, f] = await Promise.all([rest(`qr_codes?select=${FIELDS}&deleted_at=is.null&order=created_at.desc`), rest('qr_sections?select=name&order=created_at')]);
     codes = c; folders = f.map((x) => x.name);
     remember();
     $('load-error').hidden = true;
@@ -158,8 +161,9 @@ function renderCodes() {
     if (!name && names.length === 1) return list; // ingen mapper endnu
     const box = h('details', { className: 'folder', open: !!q || !closed.has(name) },
       h('summary', {}, icon('right'), h('h2', {}, name || 'Uden mappe'), h('small', {}, String(items.length))), list,
-      name && !q && h('div', { className: 'folder-tools' }, button('Omdøb mappen', () => renameFolder(name), { cls: 'linkish' }), !items.length && button('Slet mappen', () => dropFolder(name), { cls: 'linkish' })));
+      name && !q && office() && h('div', { className: 'folder-tools' }, button('Omdøb mappen', () => renameFolder(name), { cls: 'linkish' }), !items.length && button('Slet mappen', () => dropFolder(name), { cls: 'linkish' })));
     box.ontoggle = () => { const c = new Set(load('qr_lukket', [])); if (box.open) c.delete(name); else c.add(name); if (!q) save('qr_lukket', [...c]); };
+    if (!office()) return box;
     box.ondragover = (e) => { e.preventDefault(); box.classList.add('drop'); };
     box.ondragleave = (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop'); };
     box.ondrop = (e) => { e.preventDefault(); box.classList.remove('drop'); moveTo(e.dataTransfer.getData('text/plain'), name); };
@@ -172,7 +176,7 @@ function renderCodes() {
 
 function codeRow(c) {
   const tick = h('input', { type: 'checkbox', checked: picked.has(c.id), ariaLabel: `Vælg ${c.name} til print`, onchange: () => { if (tick.checked) picked.add(c.id); else picked.delete(c.id); renderPicked(); } });
-  return h('li', { className: 'code', draggable: true, ondragstart: (e) => e.dataTransfer.setData('text/plain', c.id) },
+  return h('li', { className: 'code', draggable: office(), ondragstart: (e) => e.dataTransfer.setData('text/plain', c.id) },
     h('label', {}, tick),
     button([picture(c), h('span', {}, h('b', {}, c.name || 'Uden navn'), h('em', {}, c.description || leadsTo(c) || 'Intet link'), counted(c) && h('small', {}, tally(c)))], () => openCode(c.id), { cls: '' }));
 }
@@ -200,25 +204,37 @@ function openCode(id) {
       row('card', 'Lav kort i kreditkortstørrelse', next(() => showCard(c))),
       row('nfc', 'Skriv på et NFC-tag', next(() => writeTag(c))),
       row('copy', isLink(c.data) ? 'Kopiér linket' : 'Kopiér teksten', () => copy(c.data)),
-      row('pencil', 'Ret', next(() => edit(c))),
-      row('folder', 'Flyt til en mappe', next(() => pickFolder(c))),
+      office() && row('pencil', 'Ret', next(() => edit(c))),
+      office() && row('folder', 'Flyt til en mappe', next(() => pickFolder(c))),
       counted(c) && row('list', 'Se scanninger', next(() => showLog(c))),
-      counted(c) && c.scan_count > 0 && row('reset', 'Nulstil tælleren', next(() => resetCount(c))),
-      row('trash', 'Slet koden', next(() => removeCode(c)), 'is-danger')));
+      office() && counted(c) && c.scan_count > 0 && row('reset', 'Nulstil tælleren', next(() => resetCount(c))),
+      office() && row('trash', 'Slet koden', next(() => removeCode(c)), 'is-danger')));
 }
 
 async function removeCode(c) {
-  if (!await ask(`Slet «${c.name}»?`, { text: counted(c) ? 'Koden holder op med at virke alle steder, hvor den hænger. Det kan ikke fortrydes.' : 'Koden forsvinder herfra. Det kan ikke fortrydes. Printede koder virker stadig.', ok: 'Slet', danger: true })) return;
-  if (await attempt('Koden blev ikke slettet', () => change(c.id, 'DELETE'))) { codes = codes.filter((x) => x.id !== c.id); remember(); renderCodes(); toast('Slettet'); }
+  if (!await ask(`Slet «${c.name}»?`, { text: counted(c) ? 'Koden holder op med at virke alle steder, hvor den hænger. Den kan hentes tilbage under «Slettede koder» nederst på siden.' : 'Koden forsvinder herfra. Printede koder virker stadig. Den kan hentes tilbage under «Slettede koder» nederst på siden.', ok: 'Slet', danger: true })) return;
+  if (await attempt('Koden blev ikke slettet', () => change(c.id, { deleted_at: new Date().toISOString() }))) { codes = codes.filter((x) => x.id !== c.id); remember(); renderCodes(); toast('Slettet'); }
+}
+async function showDeleted() {
+  const box = h('div', { className: 'rows' });
+  const text = h('p', { className: 'muted', role: 'status' }, 'Henter …');
+  const d = sheet('Slettede koder', text, box);
+  try {
+    const rows = await rest(`qr_codes?select=${FIELDS}&deleted_at=not.is.null&order=deleted_at.desc`);
+    text.textContent = rows.length ? 'Tryk på en kode for at hente den tilbage. Så virker den igen, hvor den hænger.' : 'Der er ingen slettede koder.';
+    box.append(...rows.map((c) => button(c.name || 'Uden navn', async () => {
+      if (await attempt('Koden blev ikke hentet tilbage', async () => keep(await change(c.id, { deleted_at: null })))) { d.close(); toast(`«${c.name}» er hentet tilbage`); }
+    }, { name: 'reset', cls: '' })));
+  } catch { text.textContent = 'Kunne ikke hentes. Tjek nettet, og prøv igen.'; }
 }
 async function resetCount(c) {
   if (!await ask('Nulstil tælleren?', { text: `Alle ${c.scan_count} scanninger af «${c.name}» slettes.`, ok: 'Nulstil', danger: true })) return;
-  await attempt('Tælleren blev ikke nulstillet', async () => { await rest(`qr_scans?qr_id=${is(c.id)}`, 'DELETE'); keep(await change(c.id, 'PATCH', { scan_count: 0, last_scan: null })); toast('Tælleren er nulstillet'); });
+  await attempt('Tælleren blev ikke nulstillet', async () => { await rest(`qr_scans?qr_id=${is(c.id)}`, 'DELETE'); keep(await change(c.id, { scan_count: 0, last_scan: null })); toast('Tælleren er nulstillet'); });
 }
 async function moveTo(id, name) {
   const c = codes.find((x) => x.id === id);
   if (!c || (c.section || '') === name) return;
-  await attempt('Koden blev ikke flyttet', async () => { await addFolder(name); keep(await change(id, 'PATCH', { section: name })); toast(name ? `Flyttet til ${name}` : 'Flyttet ud af mappen'); });
+  await attempt('Koden blev ikke flyttet', async () => { await addFolder(name); keep(await change(id, { section: name })); toast(name ? `Flyttet til ${name}` : 'Flyttet ud af mappen'); });
 }
 function pickFolder(c) {
   const row = (label, run) => button(label, () => { d.close(); run(); }, { name: 'folder', cls: '' });
@@ -308,13 +324,7 @@ let waiting = false;  // gem, når der er logget ind
 const newId = () => `qr_${Date.now().toString(36)}${crypto.randomUUID().slice(0, 5)}`;
 
 function values() {
-  const f = Object.fromEntries(new FormData(form));
-  const to = asLink(f.where.trim());
-  const id = editing?.id || (draft ||= newId());
-  let name = f.name.trim();
-  if (!name) { try { name = new URL(to).hostname.replace(/^www\./, ''); } catch { name = to.slice(0, 30); } }
-  return { id, type: f.type, name, section: f.section.trim(), description: f.description.trim(), target: f.type === 'activity' ? to : '',
-    data: f.type === 'activity' && to ? `${HOME}?a=${id}` : to, size: +f.size, ecl: f.ecl, fg: f.fg, bg: f.bg };
+  return toRow(Object.fromEntries(new FormData(form)), editing, editing?.id || (draft ||= newId()));
 }
 function preview() {
   const v = values();
@@ -322,7 +332,8 @@ function preview() {
   let text = '';
   let img = null;
   if (v.data) {
-    try { img = h('img', { src: qrCanvas({ ...v, size: 520 }).toDataURL(), alt: 'QR-koden' }); } catch { text = 'Teksten er for lang til en QR-kode. Gør den kortere, eller brug et link.'; }
+    const unsaved = counted(v) && !(editing && counted(editing)); // linket findes først, når koden er gemt
+    try { const c = qrCanvas({ ...v, size: 520 }); img = h('img', { src: (unsaved ? stamp(c, 'Virker først, når den er gemt') : c).toDataURL(), alt: unsaved ? 'QR-koden virker først, når den er gemt' : 'QR-koden' }); } catch { text = 'Teksten er for lang til en QR-kode. Gør den kortere, eller brug et link.'; }
     if (img && contrast(v.fg, v.bg) < 3) text = 'Farverne ligner hinanden for meget. Telefoner kan ikke læse koden.';
   }
   $('preview').replaceChildren(img || h('p', {}, 'Skriv et link, så tegnes koden her'));
@@ -336,6 +347,8 @@ function preview() {
 function fill(c) {
   editing = c; draft = '';
   form.reset();
+  form.querySelector('[name=type][value=simple]').disabled = !!c && counted(c); // en printet kode med tæller skal blive ved med at være det
+  $('type-locked').hidden = !c || !counted(c);
   if (c) for (const [k, v] of Object.entries({ ...c, where: leadsTo(c) })) { const f = form.elements[k]; if (f) f.value = v ?? ''; }
   $('form-title').textContent = c ? `Ret «${c.name}»` : 'Ny kode';
   $('form-title').classList.toggle('sr', !c);
@@ -343,7 +356,18 @@ function fill(c) {
   $('btn-cancel').hidden = !c;
   preview();
 }
-function edit(c) { fill(c); go('generator'); }
+/** Hentes frisk, så der aldrig rettes oven i en gammel udgave. */
+const edit = (c) => attempt('Koden kunne ikke åbnes', async () => {
+  const [row] = await rest(`qr_codes?id=${is(c.id)}&deleted_at=is.null&select=${FIELDS}`);
+  if (!row) throw new Error(NO_ROWS);
+  keep(row); fill(row); go('generator');
+});
+async function storeEdit(v) {
+  const diff = changes(v, editing);
+  return Object.keys(diff).length ? change(v.id, diff) : editing;
+}
+/** Gik svaret tabt ved sidste forsøg, ligger koden der allerede: så rettes den i stedet. */
+const storeNew = (v) => rest(`qr_codes?select=${FIELDS}`, 'POST', { ...v, device_id: deviceId() }).then((rows) => rows[0], (e) => { if (!e.message.includes('23505')) throw e; return change(v.id, v); });
 
 async function store() {
   const v = values();
@@ -354,7 +378,7 @@ async function store() {
   let row = null;
   await attempt('Koden blev ikke gemt', async () => {
     await addFolder(v.section);
-    row = editing ? await change(v.id, 'PATCH', v) : (await rest(`qr_codes?select=${FIELDS}`, 'POST', { ...v, device_id: deviceId() }))[0];
+    row = await (editing ? storeEdit(v) : storeNew(v));
     keep(row);
   });
   $('btn-save').disabled = false;
@@ -413,15 +437,17 @@ async function startScan(m = mode) {
 /** Hvad er det, der er scannet? { title, facts, open, label } */
 async function understand(raw) {
   const t = raw.trim();
+  const lookup = () => toast('Slår op …', false, LOOKUP_MS);
   const gear = t.match(/^https?:\/\/gear\.eventday\.dk\/q\/([A-Z0-9-]+)/i);
   if (gear) {
-    const [g] = await rest(`gear_qr_v?qr_code=${is(gear[1].toUpperCase())}&select=label,activity_name,location,out_of_service,out_of_service_reason`).catch(() => []);
+    lookup();
+    const [g] = await rest(`gear_qr_v?qr_code=${is(gear[1].toUpperCase())}&select=label,activity_name,location,out_of_service,out_of_service_reason`, 'GET', undefined, undefined, LOOKUP_MS).catch(() => []);
     return { title: g?.label || 'Gear', open: t, label: 'Åbn i GEAR', facts: [['Kode', gear[1].toUpperCase()], ['Aktivitet', g?.activity_name], ['Lager', g?.location], ['Fejl', g?.out_of_service && (g.out_of_service_reason || 'Ude af drift')]] };
   }
   const id = t.match(/[?&]a=(\w+)/)?.[1];
-  const act = id && await rpc('qr_resolve_activity', { p_id: id }).catch(() => null);
+  if (id) lookup();
+  const [act, n] = id ? await Promise.all([rpc('qr_resolve_activity', { p_id: id }), rpc('qr_log_scan', { p_qr_id: id, p_source: 'scanner', p_device_id: deviceId() })].map((p) => p.catch(() => null))) : [];
   if (act) {
-    const n = await rpc('qr_log_scan', { p_qr_id: id, p_source: 'scanner', p_device_id: deviceId() }).catch(() => null);
     const mine = codes.find((c) => c.id === id);
     if (mine && n != null) keep({ ...mine, scan_count: n, last_scan: new Date().toISOString() });
     return { title: act.name || 'Kode med tæller', open: isLink(act.target) ? act.target : null, facts: [['Tekst', act.description], ['Fører til', act.target], ['Scanninger', String(n ?? act.scan_count)]] };
@@ -447,6 +473,7 @@ async function onScan(text) {
   busy = true;
   navigator.vibrate?.(80);
   const x = await understand(text);
+  $('toast').classList.remove('show');
   const d = sheet(x.title,
     h('dl', { className: 'facts' }, x.facts.filter(([, v]) => v).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
     x.open && h('a', { className: 'btn primary', href: x.open, target: '_blank', rel: 'noopener' }, x.label || 'Åbn', icon('out')),
@@ -475,8 +502,10 @@ async function restore(text) {
       id: x.id, type: x.type === 'activity' ? 'activity' : 'simple', name: String(x.name || ''), section: String(x.section || ''), data: String(x.data), description: String(x.description || ''), target: String(x.target || ''),
       size: Number(x.size) || 300, ecl: 'LMQH'.includes(x.ecl) ? x.ecl : 'M', fg: /^#[0-9a-f]{6}$/i.test(x.fg) ? x.fg : '#000000', bg: /^#[0-9a-f]{6}$/i.test(x.bg) ? x.bg : '#ffffff', device_id: deviceId() }));
   } catch { toast('Filen er ikke en backup herfra', true); return; }
-  if (!rows.length) { toast('Alle koder i filen findes allerede'); return; }
-  if (await attempt('Backuppen blev ikke lagt ind', () => rest('qr_codes', 'POST', rows, 'resolution=ignore-duplicates'))) { await pull(); toast(`${rows.length} ${rows.length === 1 ? 'kode' : 'koder'} lagt ind`); }
+  let added = [];
+  if (rows.length && !await attempt('Backuppen blev ikke lagt ind', async () => { added = await rest('qr_codes?select=id', 'POST', rows, 'resolution=ignore-duplicates,return=representation'); })) return;
+  if (!added.length) { toast('Alle koder i filen findes allerede, eller ligger under «Slettede koder»'); return; }
+  await pull(); toast(`${added.length} ${added.length === 1 ? 'kode' : 'koder'} lagt ind`);
 }
 
 // ── Sider ───────────────────────────────────────────────────────────────────────────────────────
@@ -497,23 +526,25 @@ function go(name, push = true) {
 }
 const fromUrl = () => { const v = new URLSearchParams(location.search).get('vis'); return Object.keys(VIS).find((k) => VIS[k] === v) || (sso.getToken() ? 'saved' : 'generator'); };
 
-/** En gæst har scannet en kode med tæller: tæl, og send videre. Linket i databasen vinder over det i en gammel
- *  printet kode (?to=), så et rettet link også gælder dér. ?to= kan skrives af hvem som helst og må derfor kun
- *  føre til vores egne sider. */
-async function visit(id) {
-  const c = await rpc('qr_resolve_activity', { p_id: id }).catch(() => null);
-  if (c) await Promise.race([rpc('qr_log_scan', { p_qr_id: id, p_source: 'url', p_device_id: deviceId() }).catch(() => null), new Promise((r) => { setTimeout(r, 1500); })]);
-  const to = asLink((c?.target || '').trim()) || ownSite(new URLSearchParams(location.search).get('to'));
-  if (isLink(to)) { location.replace(to); return; }
-  $('visit-name').textContent = c ? c.name || 'TeamBattle' : 'Koden er ikke i brug længere';
-  $('visit-desc').textContent = c ? c.description : 'This code is no longer in use.';
-  $('visit-text').textContent = to || '';
-}
-function ownSite(raw) {
-  try {
-    const u = new URL(raw);
-    return u.protocol === 'https:' && !u.username && !u.password && /(^|\.)(eventday|teambattle)\.dk$/i.test(u.hostname) ? u.href : null;
-  } catch { return null; }
+/** Logget ind eller ud. Uden login må telefonen ikke huske koderne: den kan være lånt ud. */
+let inside = null;
+function syncLogin() {
+  const on = !!sso.getToken();
+  if (on === inside) return;
+  inside = on;
+  $('btn-backup').hidden = !on;
+  $('btn-deleted').hidden = !office();
+  if (!on) {
+    document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+    stopScan();
+    localStorage.removeItem(CACHE);
+    codes = []; folders = []; picked.clear();
+    renderCodes();
+    return;
+  }
+  const pulled = pull();
+  if (view === 'scanner') startScan();
+  if (waiting) { waiting = false; pulled.then(storeAndShow); }
 }
 
 function start() {
@@ -523,6 +554,7 @@ function start() {
   $('btn-folder').onclick = newFolder;
   $('btn-reload').onclick = pull;
   $('btn-backup').onclick = backup;
+  $('btn-deleted').onclick = showDeleted;
   $('search').oninput = renderCodes;
   $('btn-unselect').onclick = () => { picked.clear(); renderCodes(); };
   $('btn-print').onclick = () => printSetup(codes.filter((c) => picked.has(c.id)));
@@ -530,26 +562,32 @@ function start() {
   form.onsubmit = (e) => { e.preventDefault(); storeAndShow(); };
   $('btn-cancel').onclick = () => { fill(null); go('saved'); };
   // En kode med tæller virker først, når den er gemt
-  $('btn-download').onclick = async () => { const v = values(); if (!v.data) { toast('Skriv et link eller en tekst først', true); return; } if (v.type === 'activity') { const row = await store(); if (row) { download(qrCanvas(row), row.name); edit(row); } } else if (preview()) download(qrCanvas(v), v.name); };
+  $('btn-download').onclick = async () => { const v = values(); if (!v.data) { toast('Skriv et link eller en tekst først', true); return; } if (v.type === 'activity') { const row = await store(); if (row) { download(qrCanvas(row), row.name); fill(row); } } else if (preview()) download(qrCanvas(v), v.name); };
   $('zoom').oninput = (e) => setCamera({ zoom: Number(e.target.value) });
   $('btn-light').onclick = async (e) => { const b = e.currentTarget; const on = b.getAttribute('aria-pressed') !== 'true'; if (await setCamera({ torch: on })) b.setAttribute('aria-pressed', String(on)); else toast('Lygten kan ikke bruges', true); };
   $('photo').onchange = async (e) => {
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    toast('Læser billedet …', false, 15000);
     const text = await decodePhoto(f).catch(() => null);
     if (text) { last.text = ''; onScan(text); } else toast('Der er ingen QR-kode på billedet', true);
   };
-  document.addEventListener('visibilitychange', () => { if (view !== 'scanner' || !sso.getToken()) return; if (document.hidden) stopScan(); else startScan(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!sso.getToken()) return;
+    if (!document.hidden) pull(); // en kollega kan have rettet noget imens
+    if (view === 'scanner') { if (document.hidden) stopScan(); else startScan(); }
+  });
   window.addEventListener('pagehide', stopScan);
 
   fill(null);
   renderCodes();
   // «Ny kode» er åben for alle (koden tegnes kun på telefonen). Koder og Scan kræver login.
-  checkLogin = sso.requireLogin(() => { pull(); if (view === 'scanner') startScan(); }, { isPublic: () => (view || fromUrl()) === 'generator', backLabel: 'Lav en kode uden at logge ind', onBack: () => { waiting = false; go('generator'); } });
-  sso.onChange(() => { if (waiting && sso.getToken()) { waiting = false; pull().then(storeAndShow); } });
+  const gate = sso.requireLogin(null, { isPublic: () => (view || fromUrl()) === 'generator', backLabel: 'Lav en kode uden at logge ind', onBack: () => { waiting = false; go('generator'); } });
+  checkLogin = () => { gate(); syncLogin(); };
+  sso.onChange(syncLogin);
+  syncLogin();
   go(fromUrl(), false);
 }
 
-const guest = new URLSearchParams(location.search).get('a');
-if (guest) visit(guest); else start();
+if (!document.documentElement.classList.contains('visit')) start(); // gæster er på vej til guest.html

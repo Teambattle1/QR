@@ -151,7 +151,7 @@
       '<div class="esso-card" role="dialog" aria-modal="true" aria-labelledby="esso-title">' +
       '<h1 id="esso-title">' + LOCK_SVG + '<span>Log ind for at fortsætte</span></h1>' +
       '<p></p>' +
-      '<a class="esso-btn primary" href="' + LOGIN_URL + '">' + EXT_SVG + '<span>Log ind på app.eventday.dk</span></a>' +
+      '<a class="esso-btn primary" target="_blank" rel="noopener" href="' + LOGIN_URL + '">' + EXT_SVG + '<span>Log ind på app.eventday.dk</span></a>' +
       '<button type="button" class="esso-btn ghost" data-act="retry">' + RETRY_SVG + '<span>Jeg er logget ind — prøv igen</span></button>' +
       '<form class="esso-code"><label for="esso-code-input">Eller log ind med din kode</label>' +
       '<input id="esso-code-input" data-testid="sso-code" inputmode="numeric" autocomplete="one-time-code" maxlength="' + CODE_LENGTH + '" placeholder="••••••">' +
@@ -255,6 +255,7 @@
   window.EventdaySso = {
     getToken: getToken,
     isStaff: function () { return !!getToken(); },
+    role: function () { var p = decodePayload(getToken()); return (p && p.role) || ''; }, // kun til visning; databasen tjekker selv
     fetchWithSso: fetchWithSso,
     saveSession: saveSession,
     logout: logout,

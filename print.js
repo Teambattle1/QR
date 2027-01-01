@@ -19,6 +19,17 @@ export function qrCanvas({ data, size = 300, ecl = 'M', fg = '#000000', bg = '#f
   return c;
 }
 
+/** Skriv hen over en kode, der ikke virker endnu, så hverken et skærmbillede eller en kopi af billedet kan bruges. */
+export function stamp(canvas, text) {
+  const x = canvas.getContext('2d');
+  const w = canvas.width;
+  x.fillStyle = ORANGE; x.fillRect(0, w * 0.33, w, w * 0.34);
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const t = fit(x, text, (s) => `800 ${s}px Archivo, sans-serif`, w * 0.1, w * 0.04, w * 0.9, w * 0.3, 1.2);
+  t.lines.forEach((l, i) => x.fillText(l, w / 2, w / 2 - t.height / 2 + (i + 0.5) * t.size * 1.2));
+  return canvas;
+}
+
 /** Forskel i lyshed mellem de to farver (1-21). Under 3 kan de fleste telefoner ikke læse koden. */
 export function contrast(a, b) {
   const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
